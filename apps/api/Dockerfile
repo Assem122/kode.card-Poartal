@@ -1,0 +1,16 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY apps/api/package.json apps/api/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/card-template/package.json packages/card-template/package.json
+RUN npm ci --workspace @kode/api --workspace @kode/shared --workspace @kode/card-template --include-workspace-root
+COPY packages/card-template packages/card-template
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+ENV DATABASE_URL=postgresql://kode:build-placeholder@postgres:5432/kode_cards?schema=public
+RUN npm run db:generate -w @kode/api && npm run build -w @kode/card-template && npm run build -w @kode/shared && npm run build -w @kode/api
+WORKDIR /app/apps/api
+CMD ["npm", "run", "start"]

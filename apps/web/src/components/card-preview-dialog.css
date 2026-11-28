@@ -1,0 +1,39 @@
+.card-preview-overlay{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:18px;background:var(--scrim)}.card-preview-modal{width:min(510px,100%);max-height:calc(100vh - 36px);overflow:auto;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 24px 70px var(--scrim)}.card-preview-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.card-preview-modal h2{margin:0;color:var(--text);font-size:17px}.card-preview-modal p{margin:5px 0 0;color:var(--text-muted);font-size:12.5px}.card-preview-modal .staff-card-faces{max-width:390px}
+
+/* HR reviews the front only, so the dialog shrinks to one card instead of leaving a wide gap. */
+.card-preview-modal-single { max-width: 340px; }
+.card-preview-modal-single .staff-card-preview-single { margin: 0 auto; }
+
+/* HR's correction form inside the same dialog frame. */
+.request-edit-form { display: grid; gap: 12px; margin-top: 14px; }
+.request-edit-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+
+/* The prompt dialog that replaced window.prompt. */
+.prompt-textarea { padding: 10px 11.5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.5; resize: vertical; }
+.prompt-textarea::placeholder { color: var(--text-muted); }
+.prompt-hint { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+
+/* The reason a request came back, shown to its coordinator. */
+.return-note { display: flex; align-items: flex-start; gap: 8px; width: 100%; margin-top: 2px; padding: 9px 11px; border: 1px solid var(--accent-line, var(--line)); border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; line-height: 1.5; }
+.return-note svg { flex: none; margin-top: 2px; }
+.return-note strong { display: block; font-size: 12px; letter-spacing: .3px; }
+.return-note span { overflow-wrap: anywhere; }
+
+/* Choosing which stage a request goes back to. */
+.return-targets { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; }
+.return-targets legend { padding: 0; margin-bottom: 7px; color: var(--text-soft); font-size: 13px; font-weight: 600; }
+.return-target { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.return-target:hover { background: var(--surface-2); }
+.return-target input { margin-top: 2px; }
+.return-target span { display: flex; flex-direction: column; gap: 2px; }
+.return-target strong { color: var(--text); font-size: 13.5px; }
+.return-target small { color: var(--text-muted); font-size: 12px; }
+.return-single { margin: 0; color: var(--text-muted); font-size: 13px; }
+.return-single strong { color: var(--text); }
+
+/* Contact support: who the message goes to, and a way to copy that address by hand. */
+.support-loading { display: flex; align-items: center; gap: 8px; margin: 16px 0 4px; }
+.support-address { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--text-soft); font-size: 12.5px; line-height: 1.5; }
+.support-address strong { color: var(--text); overflow-wrap: anywhere; }
+.support-address .outline-btn { flex: 0 0 auto; }
+@media (max-width: 460px) { .support-address { flex-direction: column; align-items: flex-start; } }

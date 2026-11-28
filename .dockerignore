@@ -1,0 +1,9 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.env
+uploads
+_backup
+**/__pycache__
+.pytest_cache

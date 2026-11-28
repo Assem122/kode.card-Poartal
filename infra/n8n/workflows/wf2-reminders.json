@@ -1,0 +1,208 @@
+{
+  "name": "Portal - Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "**Portal - Reminders (WF2)**\n\nEvery morning (Africa/Cairo) asks the portal for requests stuck longer than the Admin's reminder interval.\nEach stage's reminder goes to that stage's own address from the portal Admin console; anything waiting 5+ days is escalated to the Admin address.\nA returned request is chased with the coordinator who owns it.\nIf the portal cannot be reached, the Admin gets an alert.\n\nChange the schedule in the Schedule node.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "df173fb3-15f6-4833-9f7b-e68ed80933a3",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "7edaf040-1cd6-4938-81a9-26c8b9f672d5",
+      "name": "Every morning 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.PORTAL_BASE_URL + '/internal/stale-requests' }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": false,
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Key",
+              "value": "={{ $env.PORTAL_INTERNAL_KEY }}"
+            }
+          ]
+        }
+      },
+      "id": "29a3548d-16ce-4d36-a1dc-f02de9d76707",
+      "name": "Get stale requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Groups stale requests by stage. Each stage is chased at its own address, set in the portal\n// Admin console and returned in delivery.recipients (addendum v2, section 4). Anything waiting\n// five days or more is escalated to the Admin address as well.\nconst res = $input.first().json;\nconst list = Array.isArray(res.items) ? res.items : [];\nif (res.remindersEnabled === false || !list.length) return [];\nconst delivery = res.delivery || {};\nconst recipients = delivery.recipients || {};\nconst stage = (name, fallbackEnv) => String(recipients[name] || $env[fallbackEnv] || '').trim();\n\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst hr = stage('hr', 'MAIL_TO_HR');\nconst marketing = stage('marketing', 'MAIL_TO_MARKETING');\nconst it = stage('it', 'MAIL_TO_IT');\nconst admin = stage('admin', 'MAIL_TO_ADMIN');\nconst mailFrom = delivery.mailFrom || $env.MAIL_FROM || '';\nconst ESCALATE_HOURS = 120;\nconst fmt = (h) => { h = Math.floor(Number(h) || 0); return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'; };\n\n// The build statuses are gone: the PDF is made when IT asks for it (addendum v2, section 7).\nconst STAGES = {\n  PENDING_HR:        { to: hr,        tag: '[HR REMINDER]',        waiting: 'HR',         color: '#2b5cb8' },\n  PENDING_MARKETING: { to: marketing, tag: '[MARKETING REMINDER]', waiting: 'Marketing',  color: '#f15a2d' },\n  READY_TO_PRINT:    { to: it,        tag: '[IT REMINDER]',        waiting: 'IT',         color: '#16a34a' }\n};\n\nconst page = (color, waiting, headline, items) => {\n  const rows = items.map((it) => `<tr><td style=\"padding:8px 6px;border-top:1px solid #e3e6ea\">${esc(it.employeeName)}</td><td style=\"padding:8px 6px;border-top:1px solid #e3e6ea\">${esc(it.department)}</td><td style=\"padding:8px 6px;border-top:1px solid #e3e6ea\">${fmt(it.hoursWaiting)}</td><td style=\"padding:8px 6px;border-top:1px solid #e3e6ea\"><a href=\"${esc(it.link)}\">Open</a></td></tr>`).join('');\n  return `<!doctype html><html><body style=\"margin:0;background:#f4f5f7;padding:24px 0\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\">\n<div style=\"max-width:600px;background:#ffffff;border:1px solid #e3e6ea;border-radius:8px;overflow:hidden;font:14px/1.5 Arial,sans-serif;color:#1a2238;text-align:left\">\n<div style=\"background:${color};color:#ffffff;padding:10px 20px;font:700 13px Arial,sans-serif;letter-spacing:.5px;text-transform:uppercase\">Waiting for: ${esc(waiting)}</div>\n<div style=\"padding:24px 20px\"><h2 style=\"margin:0 0 12px;font-size:18px\">${esc(headline)}</h2>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;font-size:14px\"><tr style=\"color:#6b7280;text-align:left\"><th style=\"padding:6px\">Employee</th><th style=\"padding:6px\">Department</th><th style=\"padding:6px\">Waiting</th><th style=\"padding:6px\"></th></tr>${rows}</table>\n<p style=\"margin:20px 0 0;color:#6b7280;font-size:12px\">Daily reminder from the card portal. Log in to the portal to act.</p></div></div></td></tr></table></body></html>`;\n};\n\nconst buckets = {};\nfor (const row of list) {\n  if (!STAGES[row.status]) continue;\n  (buckets[row.status] = buckets[row.status] || []).push(row);\n}\n\nconst out = [];\nfor (const [status, items] of Object.entries(buckets)) {\n  const s = STAGES[status];\n  if (!s.to) continue; // No address configured for this stage yet; the Admin dashboard shows that.\n  items.sort((x, y) => Number(y.hoursWaiting) - Number(x.hoursWaiting));\n  out.push({ json: { to: s.to, from: mailFrom, subject: `${s.tag} ${items.length} card request(s) waiting`, html: page(s.color, s.waiting, `${items.length} card request(s) waiting for ${s.waiting}`, items) } });\n}\n\nconst old = list.filter((row) => Number(row.hoursWaiting) >= ESCALATE_HOURS && STAGES[row.status]);\nif (old.length && admin) {\n  old.sort((x, y) => Number(y.hoursWaiting) - Number(x.hoursWaiting));\n  out.push({ json: { to: admin, from: mailFrom, subject: `[ESCALATION] ${old.length} card request(s) waiting 5+ days`, html: page('#c62828', 'Admin', `${old.length} card request(s) have been waiting 5 days or more`, old) } });\n}\nreturn out;\n"
+      },
+      "id": "de52c66d-e98d-4530-86dd-2594c9e01480",
+      "name": "Build reminder emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.from || $env.MAIL_FROM }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "388f3048-f47b-497d-8fbd-de92822cec53",
+      "name": "Send reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.mailFrom || $env.MAIL_FROM }}",
+        "toEmail": "={{ $json.recipients.admin || $env.MAIL_TO_ADMIN }}",
+        "subject": "[ALERT] Card portal reminders could not run",
+        "emailFormat": "html",
+        "html": "<p style=\"font:14px Arial,sans-serif\">The daily reminder workflow could not read the stale requests from the portal. Check that the portal is up and that PORTAL_BASE_URL and PORTAL_INTERNAL_KEY are correct.</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "9c363e6c-3b2c-49be-ab1e-4b338b9bb329",
+      "name": "Alert: reminders could not run",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        460
+      ]
+    },
+    {
+      "id": "c5c5c778-def3-4297-98c7-9fb31faee84f",
+      "name": "Get admin email for reminder failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        500
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.PORTAL_BASE_URL + '/internal/delivery-settings' }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Key",
+              "value": "={{ $env.PORTAL_INTERNAL_KEY }}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every morning 09:00": {
+      "main": [
+        [
+          {
+            "node": "Get stale requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get stale requests": {
+      "main": [
+        [
+          {
+            "node": "Build reminder emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get admin email for reminder failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build reminder emails": {
+      "main": [
+        [
+          {
+            "node": "Send reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get admin email for reminder failure": {
+      "main": [
+        [
+          {
+            "node": "Alert: reminders could not run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

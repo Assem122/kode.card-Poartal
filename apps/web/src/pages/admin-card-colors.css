@@ -1,0 +1,35 @@
+/* Card colours by staff level. Layout only; every colour comes from the theme tokens. */
+.level-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  gap: 0.9rem;
+  margin: 0.4rem 0 1rem;
+}
+
+.level-color-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--surface-2);
+}
+
+.level-color-card header strong { font-size: 0.98rem; }
+
+.level-color-swatches { display: flex; gap: 0.5rem; }
+
+.level-color-swatch {
+  flex: 1;
+  padding: 0.75rem 0.5rem;
+  border: 2px solid;
+  border-radius: 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.level-colors-panel .save-settings { align-self: flex-start; }

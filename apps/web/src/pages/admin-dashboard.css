@@ -1,0 +1,12 @@
+/* Layout only; every colour is a token from styles.css so light and dark both work. */
+.dashboard-queue-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; }
+.dashboard-queue { min-height: 0; }
+.dashboard-queue small { overflow-wrap: anywhere; }
+.dashboard-queue strong { font-size: 26px; }
+.dashboard-missing { color: var(--accent); font-weight: 600; }
+.dashboard-mail-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 4px; }
+.dashboard-warning, .dashboard-ok { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
+.dashboard-warning { color: var(--accent-ink); }
+.dashboard-ok { color: var(--text-muted); }
+.dashboard-error-cell { max-width: 320px; white-space: normal; line-height: 1.4; }
+.admin-field-note { margin: 0 0 4px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }

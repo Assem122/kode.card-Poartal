@@ -1,0 +1,133 @@
+{
+  "name": "Portal - Error Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "**Portal - Error Handler (WF3)**\n\nSet this workflow as the Error Workflow (Workflow settings) of WF1 and WF2.\nEmails the Admin address from the portal Admin console when either of them fails.",
+        "height": 160,
+        "width": 520,
+        "color": 4
+      },
+      "id": "556ced95-c418-427c-9e44-fd069670df9c",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5efe307a-28f4-4063-b2b0-9908ba88d5a7",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds an error alert from execution context and the portal's current mail settings.\nconst error = $('Error Trigger').first().json;\nconst settings = $input.first().json;\nconst workflow = error.workflow || {};\nconst execution = error.execution || {};\nconst cause = execution.error || {};\nconst escape = (value) => String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst html = `<div style=\"font:14px/1.5 Arial,sans-serif;color:#1a2238\"><h2 style=\"margin:0 0 12px\">An n8n workflow failed</h2><p><b>Workflow:</b> ${escape(workflow.name)}<br><b>Failed node:</b> ${escape(execution.lastNodeExecuted)}<br><b>Message:</b> ${escape(cause.message)}</p><p><a href=\"${escape(execution.url)}\">Open the execution</a></p><p style=\"color:#6b7280;font-size:12px\">Notifications are retried by the portal outbox, so most failures fix themselves once the cause is gone.</p></div>`;\nconst admin = (settings.recipients && settings.recipients.admin) || $env.MAIL_TO_ADMIN || '';\nif (!admin) throw new Error('No Admin recipient address is configured in the portal.');\nreturn [{ json: { to: admin, from: settings.mailFrom || $env.MAIL_FROM, subject: `[ALERT] n8n workflow failed: ${workflow.name || 'unknown'}`, html } }];"
+      },
+      "id": "ba9135bf-f310-4308-91a7-54fecc963cc8",
+      "name": "Build alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.from }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "baaf0b9e-04a5-4eb8-90bf-2c7d0b8dc4ae",
+      "name": "Email Admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "id": "ca39da56-3455-4cba-97e4-ff054cda6755",
+      "name": "Get portal mail settings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.PORTAL_BASE_URL + '/internal/delivery-settings' }}",
+        "options": {
+          "timeout": 10000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Key",
+              "value": "={{ $env.PORTAL_INTERNAL_KEY }}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get portal mail settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert": {
+      "main": [
+        [
+          {
+            "node": "Email Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get portal mail settings": {
+      "main": [
+        [
+          {
+            "node": "Build alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

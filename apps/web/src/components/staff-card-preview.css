@@ -1,0 +1,48 @@
+/* Layout around the card drawings. The card itself is an SVG from @kode/card-template, so
+   nothing here styles the card: these rules only place and frame it. */
+.staff-card-faces {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.staff-card-preview-side {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.staff-card-preview-single {
+  max-width: 260px;
+}
+
+.staff-card-preview-face {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px var(--shadow-card);
+  background: var(--on-navy);
+  aspect-ratio: 56 / 87.6;
+}
+
+.staff-card-preview-face > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.staff-card-preview-side figcaption {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  /* Side by side the two faces become unreadably narrow on a phone, so they stack and keep a
+     comfortable printed-card size. */
+  .staff-card-faces { flex-direction: column; align-items: center; gap: 18px; }
+  .staff-card-preview-side { width: 100%; max-width: 240px; }
+}

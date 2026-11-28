@@ -1,0 +1,158 @@
+/**
+ * REQUESTS CONTROLLER — reads the HTTP call, validates it, calls the service, sends the answer.
+ *
+ * Pattern for every handler:
+ *   1. parse  `req.params` / `req.query` / `req.body` with a schema from requests.validation.ts
+ *             (a bad value throws a ZodError → 400 with a message per field)
+ *   2. call   the matching function in requests.service.ts
+ *   3. send   with sendOk / sendCreated from common/responses/success-response.ts
+ */
+import type { Request, Response } from 'express';
+import { AppError } from '../../common/errors/app-error.js';
+import { sendCreated, sendOk } from '../../common/responses/success-response.js';
+import { absoluteStoragePath } from '../../common/utils/storage.js';
+import { requestsService, returnTargetStatus } from './requests.service.js';
+import type { Status } from './state-machine.js';
+import {
+  actionSchema, createCardRequestSchema, idParamSchema, jobTitlesQuerySchema,
+  photoQuerySchema, printFileSchema, submitRequestSchema, updateCardRequestSchema,
+} from './requests.validation.js';
+
+/** Sends a PDF the browser should save rather than display. */
+function sendPdf(res: Response, pdf: Buffer, filename: string) {
+  res.type('application/pdf')
+    .setHeader('Cache-Control', 'private, no-store')
+    .setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    .send(pdf);
+}
+
+/** Builds a handler for one stage action (Approve, Send, Return, Print). */
+function stageAction(target: Status | 'RETURN', needsReason: boolean, message: (id: number) => string) {
+  return async (req: Request, res: Response) => {
+    const id = idParamSchema.parse(req.params.id);
+    const input = actionSchema.parse(req.body);
+    // A Return names where it goes back to; every other action has a fixed target.
+    const to = target === 'RETURN' ? returnTargetStatus(input.returnTo) : target;
+    const item = await requestsService.runAction(req.user!, id, to, input, needsReason, req.id);
+    sendOk(res, { item }, message(id));
+  };
+}
+
+export const requestsController = {
+  async cardTheme(_req: Request, res: Response) {
+    sendOk(res, await requestsService.cardTheme());
+  },
+
+  async options(_req: Request, res: Response) {
+    sendOk(res, { hrMayEdit: await requestsService.hrMayEdit(), itMayEdit: await requestsService.itMayEdit() });
+  },
+
+  async list(req: Request, res: Response) {
+    sendOk(res, { items: await requestsService.listForUser(req.user!) });
+  },
+
+  async departments(_req: Request, res: Response) {
+    sendOk(res, { items: await requestsService.activeDepartments() });
+  },
+
+  async jobTitles(req: Request, res: Response) {
+    const { departmentId } = jobTitlesQuerySchema.parse(req.query);
+    sendOk(res, { items: await requestsService.activeJobTitles(departmentId) });
+  },
+
+  async create(req: Request, res: Response) {
+    const input = createCardRequestSchema.parse(req.body);
+    const item = await requestsService.create(req.user!, input);
+    sendCreated(res, { item }, `Draft request #${item.id} created for ${item.employeeId}.`);
+  },
+
+  async coordinatorEdit(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const input = updateCardRequestSchema.parse(req.body);
+    const item = await requestsService.coordinatorEdit(req.user!, id, input, req.id);
+    sendOk(res, { item }, `Request #${id} updated.`);
+  },
+
+  async hrEdit(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const input = updateCardRequestSchema.parse(req.body);
+    const item = await requestsService.hrEdit(req.user!, id, input, req.id);
+    sendOk(res, { item }, `Request #${id} corrected.`);
+  },
+
+  async itEdit(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const input = updateCardRequestSchema.parse(req.body);
+    const item = await requestsService.itEdit(req.user!, id, input, req.id);
+    sendOk(res, { item }, `Request #${id} corrected.`);
+  },
+
+  async detail(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    sendOk(res, { item: await requestsService.detail(req.user!, id) });
+  },
+
+  async uploadPhoto(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const result = await requestsService.uploadPhoto(req.user!, id, req.file?.buffer, req.id);
+    sendOk(res, result, result.photo.belowPrintSize
+      ? 'Photo uploaded, but it is smaller than print size and may look blurry on the card.'
+      : 'Photo uploaded.');
+  },
+
+  /** Streams a stored photo. `kind=original` gives the untouched upload; `download=1` saves it. */
+  async downloadPhoto(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const query = photoQuerySchema.parse(req.query);
+    const { photo, employeeId } = await requestsService.photoForDownload(req.user!, id, query);
+    res.type('image/jpeg').setHeader('Cache-Control', 'private, no-store');
+    if (query.download) res.setHeader('Content-Disposition', `attachment; filename="${employeeId}-${photo.kind.toLowerCase()}.jpg"`);
+    // sendFile reports a missing file through its callback, not by throwing, so wrap it in a promise
+    // and let a failure reach the error handler. A file the database knows about but the disk does
+    // not have is a 404 for the reader, not a 500: the row is fine, the file behind it is gone.
+    await new Promise<void>((resolve, reject) => res.sendFile(absoluteStoragePath(photo.storageKey), (error) => {
+      if (!error) return resolve();
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      reject(missing ? new AppError('PHOTO_NOT_FOUND', 'The photo file for this request is missing from storage.') : error);
+    }));
+  },
+
+  /** One card's PDF, built on demand. */
+  async printOne(req: Request, res: Response) {
+    const id = idParamSchema.parse(req.params.id);
+    const { pdf } = await requestsService.buildPdf([id]);
+    sendPdf(res, pdf, `card-${id}.pdf`);
+  },
+
+  /** Several cards in one PDF, for a print run. */
+  async printFile(req: Request, res: Response) {
+    const { ids } = printFileSchema.parse(req.body);
+    const { pdf, cardCount } = await requestsService.buildPdf(ids);
+    sendPdf(res, pdf, `staff-cards-${cardCount}.pdf`);
+  },
+
+  async submit(req: Request, res: Response) {
+    const { version } = submitRequestSchema.parse(req.body);
+    const id = idParamSchema.parse(req.params.id);
+    const item = await requestsService.submit(req.user!, id, version, req.id);
+    sendOk(res, { item }, `Request #${id} submitted to HR.`);
+  },
+
+  /**
+   * HR's Approve. It no longer hands the card to a person: the request goes to CARD_BUILDING,
+   * where the worker prepares the photo, and from there straight into IT's print queue. That takes
+   * a second or two, so the message says what is happening rather than claiming it is done.
+   */
+  hrApprove: stageAction('CARD_BUILDING', false, (id) => `Request #${id} approved. The photo is being prepared and the card will appear in IT's print queue in a moment.`),
+  hrReturn: stageAction('RETURN', true, (id) => `Request #${id} returned.`),
+  /** A photo that could not be prepared, sent back to HR's queue, given another try. */
+  hrRetryPhoto: stageAction('CARD_BUILDING', false, (id) => `Preparing the photo for request #${id} again.`),
+  markPrinted: stageAction('PRINTED', false, (id) => `Request #${id} marked as printed.`),
+  /**
+   * IT sends a card back instead of printing it — because the prepared photo is not good enough,
+   * or the details are wrong and IT may not edit them. There is nobody between HR and the
+   * printer, so this is the only way a bad photo is stopped at the last moment.
+   */
+  itReturn: stageAction('RETURN', true, (id) => `Request #${id} returned.`),
+  adminReturn: stageAction('RETURN', true, (id) => `Request #${id} returned.`),
+};

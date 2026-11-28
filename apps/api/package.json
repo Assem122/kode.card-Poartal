@@ -1,0 +1,59 @@
+{
+  "name": "@kode/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./outbox": "./dist/modules/outbox/dispatch.js",
+    "./photo-prep": "./dist/modules/requests/photo-prep.job.js"
+  },
+  "scripts": {
+    "dev": "nodemon --watch src --ext ts --exec tsx src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "prisma migrate deploy && node dist/server.js",
+    "test": "node test/run-unit-tests.mjs && node test/run-db-tests.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset-admin": "tsx prisma/reset-admin.ts",
+    "test:unit": "node test/run-unit-tests.mjs",
+    "test:db": "node test/run-db-tests.mjs"
+  },
+  "dependencies": {
+    "@kode/card-template": "0.1.0",
+    "@kode/shared": "0.1.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@prisma/debug": "7.10.1",
+    "argon2": "0.44.0",
+    "confbox": "0.3.1",
+    "connect-pg-simple": "10.0.0",
+    "cors": "2.8.5",
+    "dotenv": "16.6.1",
+    "effect": "3.20.0",
+    "express": "5.1.0",
+    "express-rate-limit": "8.2.1",
+    "express-session": "1.18.2",
+    "helmet": "8.1.0",
+    "multer": "2.0.2",
+    "pdf-lib": "1.17.1",
+    "pg": "8.16.3",
+    "pino": "10.1.0",
+    "pino-http": "10.5.0",
+    "sharp": "0.34.5",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/connect-pg-simple": "7.0.3",
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.5",
+    "@types/express-session": "1.18.2",
+    "@types/multer": "2.0.0",
+    "@types/node": "24.10.1",
+    "@types/pg": "8.15.6",
+    "nodemon": "3.1.11",
+    "pino-pretty": "13.2.0",
+    "prisma": "7.10.1",
+    "tsx": "4.20.6"
+  }
+}

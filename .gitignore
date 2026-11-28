@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.setup-credentials.txt
+coverage/
+uploads/
+*.log
+.DS_Store
+_backup/
+
+# Local caches and build/test artifacts
+.npm-cache/
+uploads-test/
+*.tsbuildinfo
+tmp/
+__pycache__/
+*.pyc

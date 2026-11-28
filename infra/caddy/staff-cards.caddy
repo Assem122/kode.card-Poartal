@@ -1,0 +1,9 @@
+# Add this route inside the existing HTTPS site block, before its catch-all handle.
+@staffCardsRoot path /staff-cards
+redir @staffCardsRoot /staff-cards/ permanent
+
+@staffCards path /staff-cards/*
+handle @staffCards {
+	uri strip_prefix /staff-cards
+	reverse_proxy staff-cards:80
+}

@@ -1,0 +1,56 @@
+# The card portal's own site, for the Caddy that already fronts the printers portal.
+#
+# It used to be a path on that portal (https://printers.…/staff-cards), which collided with the
+# portal already living there. It now has a name of its own.
+#
+# Three things have to line up, and the portal is unreachable until all three are true:
+#
+#   1. The name resolves to the machine Caddy runs on. Add cards.kodesportsclub.local to the same
+#      internal DNS that already answers for printers.kodesportsclub.local. If you cannot edit that
+#      DNS, put the machine's IP and the name in the hosts file of each computer that opens the
+#      portal: C:\Windows\System32\drivers\etc\hosts on Windows, /etc/hosts elsewhere.
+#   2. This block is in the Caddy config, as a site of its own, beside the printers block. Then
+#      reload Caddy: `docker exec <caddy-container> caddy reload --config /etc/caddy/Caddyfile`,
+#      or restart the container.
+#   3. .env says the same name, and the web image has been rebuilt:
+#        WEB_ORIGIN=https://cards.kodesportsclub.local
+#        PUBLIC_BASE_URL=https://cards.kodesportsclub.local
+#        VITE_BASE_PATH=/
+#      The front end bakes its base path in at build time, so this needs
+#      `docker compose up -d --build`, not just a restart.
+
+cards.kodesportsclub.local {
+	# A name ending in .local is not a public domain, so Caddy cannot get a public certificate for
+	# it: without this it would keep trying Let's Encrypt and failing. `tls internal` makes Caddy
+	# issue the certificate itself. Browsers will warn once until Caddy's root certificate is
+	# trusted on the machines that use the portal, exactly as for the printers portal.
+	#
+	# If the printers site gets its certificate another way, such as a company CA or a certificate
+	# on disk, copy whatever that block does here instead of this line.
+	tls internal
+
+	# The portal's own nginx container, reached over the Caddy network it joins in
+	# docker-compose.yml. That container answers to both card-portal and staff-cards.
+	reverse_proxy card-portal:80
+
+	# A staff photo can be 25 MB, and the merged print PDF can be larger still.
+	request_body {
+		max_size 30MB
+	}
+}
+
+# ---------------------------------------------------------------------------------------------
+# If the DNS entry turns out to be more trouble than it is worth, the portal can instead keep the
+# printers host name and take a path of its own, which still ends the clash and needs no DNS at
+# all. Put this inside the existing printers site block, before its catch-all handle, and set
+# PUBLIC_BASE_URL=https://printers.kodesportsclub.local/card-portal and
+# VITE_BASE_PATH=/card-portal/ in .env, then rebuild.
+#
+# @cardPortalRoot path /card-portal
+# redir @cardPortalRoot /card-portal/ permanent
+#
+# @cardPortal path /card-portal/*
+# handle @cardPortal {
+# 	uri strip_prefix /card-portal
+# 	reverse_proxy card-portal:80
+# }

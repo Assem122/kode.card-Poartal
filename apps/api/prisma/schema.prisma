@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  COORDINATOR
+  HR
+  MARKETING
+  IT
+  ADMIN
+  SYSTEM
+}
+
+enum RequestStatus {
+  DRAFT
+  PENDING_HR
+  RETURNED
+  PENDING_MARKETING
+  CARD_BUILDING
+  BUILD_FAILED
+  READY_TO_PRINT
+  PRINTED
+}
+
+/// Staff levels decide the card colours (addendum v2, section 1).
+enum StaffLevel {
+  BLUE_COLLAR
+  WHITE_COLLAR
+  SUPERVISOR_SENIOR
+  MANAGER
+}
+
+/// The three front designs and four back colours of the KODE card generator.
+enum FrontTemplate {
+  ORANGE
+  BLUE
+  BLACK
+}
+
+enum BackColor {
+  NAVY
+  TEAL
+  MAROON
+  WHITE
+}
+
+enum PhotoKind {
+  ORIGINAL
+  EDITED
+}
+
+enum NotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+model Department {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique @db.VarChar(100)
+  active    Boolean   @default(true)
+  users     User[]
+  requests  CardRequest[]
+  jobTitles JobTitle[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model User {
+  id              Int           @id @default(autoincrement())
+  email           String        @unique @db.VarChar(254)
+  name            String        @db.VarChar(160)
+  passwordHash    String        @db.VarChar(255)
+  role            Role
+  departmentId    Int?
+  department      Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  active          Boolean       @default(true)
+  failedLoginCount Int          @default(0)
+  lockedUntil     DateTime?
+  requests        CardRequest[] @relation("CoordinatorRequests")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model CardRequest {
+  id               Int           @id @default(autoincrement())
+  employeeId       String        @db.VarChar(60)
+  firstName        String        @db.VarChar(80)
+  lastName         String        @db.VarChar(80)
+  /// The job title as it is printed on the card. It is copied from the chosen JobTitle row, so a
+  /// later rename in the Admin console never changes a card that is already out.
+  jobTitle         String        @db.VarChar(120)
+  jobTitleId       Int?
+  jobTitleRef      JobTitle?     @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
+  departmentId     Int
+  department       Department    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  staffLevel       StaffLevel
+  /// Colours resolved from the staff level when the request is submitted. Keeping the snapshot
+  /// means a later change to the colour rules never alters a card that is already approved.
+  frontTemplate    FrontTemplate?
+  backColor        BackColor?
+  status           RequestStatus @default(DRAFT)
+  version          Int           @default(1)
+  templateVersion  String        @default("1") @db.VarChar(40)
+  inputSnapshot    Json
+  inputsHash       String?       @db.VarChar(64)
+  finalPdfPath     String?       @db.VarChar(500)
+  createdById      Int
+  createdBy        User          @relation("CoordinatorRequests", fields: [createdById], references: [id], onDelete: Restrict)
+  returnReason     String?       @db.VarChar(1000)
+  printedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  events           RequestEvent[]
+  notifications    Notification[]
+  photos           PhotoAsset[]
+
+  @@index([status, updatedAt])
+  @@index([departmentId, status])
+  @@index([employeeId])
+  @@index([lastName, firstName])
+}
+
+/// One stored staff photo. ORIGINAL is the coordinator's upload, EDITED is Marketing's
+/// retouched version. Both are kept at full resolution so a Marketing mistake is reversible
+/// and the card is always rendered from a print-quality file.
+/// A job title always belongs to one department (addendum v2, section 3), so the request form can
+/// offer only the titles of the department the coordinator picked.
+model JobTitle {
+  id           Int           @id @default(autoincrement())
+  name         String        @db.VarChar(120)
+  departmentId Int
+  department   Department    @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  active       Boolean       @default(true)
+  requests     CardRequest[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@unique([departmentId, name])
+  @@index([departmentId, active])
+}
+
+model PhotoAsset {
+  id           Int         @id @default(autoincrement())
+  requestId    Int
+  request      CardRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  kind         PhotoKind
+  storageKey   String      @db.VarChar(500)
+  mime         String      @db.VarChar(40)
+  width        Int
+  height       Int
+  bytes        Int
+  sha256       String      @db.VarChar(64)
+  uploadedById Int?
+  createdAt    DateTime    @default(now())
+
+  @@index([requestId, kind, createdAt])
+}
+
+model RequestEvent {
+  id          Int         @id @default(autoincrement())
+  requestId   Int
+  request     CardRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actorId     Int?
+  actorRole   Role
+  action      String      @db.VarChar(80)
+  fromStatus  RequestStatus?
+  toStatus    RequestStatus?
+  reason      String?     @db.VarChar(1000)
+  beforeData  Json?
+  afterData   Json?
+  requestIdRef String?    @db.VarChar(100)
+  createdAt   DateTime    @default(now())
+
+  @@index([requestId, createdAt])
+}
+
+model Notification {
+  id             Int               @id @default(autoincrement())
+  requestId      Int
+  request        CardRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  event          String            @db.VarChar(80)
+  idempotencyKey String            @unique @db.VarChar(200)
+  payload        Json
+  status         NotificationStatus @default(PENDING)
+  attempts       Int               @default(0)
+  availableAt    DateTime          @default(now())
+  lastError      String?           @db.VarChar(1000)
+  sentAt         DateTime?
+  createdAt      DateTime          @default(now())
+
+  @@index([status, availableAt])
+}
+
+/// One row per staff level: which front design and back colour its cards use. Editable by the
+/// Admin, seeded with the defaults agreed with the owner.
+model LevelColorRule {
+  level         StaffLevel    @id
+  frontTemplate FrontTemplate
+  backColor     BackColor
+  updatedById   Int?
+  updatedAt     DateTime      @updatedAt
+}
+
+model PortalSetting {
+  key        String   @id @db.VarChar(100)
+  value      Json
+  updatedBy  Int?
+  updatedAt  DateTime @updatedAt
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int?
+  actorRole Role
+  action    String   @db.VarChar(100)
+  entity    String   @db.VarChar(100)
+  entityId  String?  @db.VarChar(100)
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId, createdAt])
+  @@index([createdAt])
+}

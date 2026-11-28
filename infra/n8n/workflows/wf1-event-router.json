@@ -1,0 +1,365 @@
+{
+  "name": "Portal - Event Router",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "**Portal - Event Router (WF1)**\n\nReceives signed events from the portal outbox and sends one email each.\nRecipients come from the payload: one address per stage (HR, Marketing, IT, Admin), set in the portal Admin console.\nEvery email is sent from the one shared mailbox in MAIL_FROM.\nReturns 200 only after SMTP accepted the message, otherwise 500 so the outbox retries.\n\nNeeds env: PORTAL_WEBHOOK_SECRET, MAIL_FROM, and optionally MAIL_TO_HR / MAIL_TO_MARKETING / MAIL_TO_IT / MAIL_TO_ADMIN as fallbacks.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "7e261dc5-c2a4-424a-aa07-afb31aad1e3a",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "portal-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1ba62ee8-dff1-4a2b-8aee-0153d2059767",
+      "name": "Portal event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "161524bb-09a6-44dd-b21a-b237e3af52de"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifies the portal signature and the replay window.\n// Signed string = timestamp + '.' + JSON.stringify(body)\n// Needs env: PORTAL_WEBHOOK_SECRET, NODE_FUNCTION_ALLOW_BUILTIN=crypto, N8N_BLOCK_ENV_ACCESS_IN_NODE=false\nconst crypto = require('crypto');\nconst item = $input.first().json;\nconst headers = item.headers || {};\nconst body = item.body || {};\nconst secret = $env.PORTAL_WEBHOOK_SECRET;\nconst ts = String(headers['x-portal-timestamp'] || '');\nconst sigHeader = String(headers['x-portal-signature'] || '');\nconst fail = (reason) => [{ json: { valid: false, reason } }];\n\nif (!secret) return fail('server_not_configured');\nif (!/^\\d{10}$/.test(ts)) return fail('bad_timestamp');\nconst age = Math.abs(Math.floor(Date.now() / 1000) - Number(ts));\nif (age > 300) return fail('stale_timestamp');\n\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(ts + '.' + JSON.stringify(body)).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(sigHeader);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return fail('bad_signature');\nif (!body.event || !body.idempotencyKey || !body.request || !body.request.id) return fail('bad_payload');\n\nreturn [{ json: { valid: true, payload: body } }];\n"
+      },
+      "id": "63a5fae3-be6d-4fcf-8339-bdf68e8ae855",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "728aa12f-38be-4c59-ba33-02354d6239ff",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2ccb7952-6134-4e85-9c5d-3aeffcc7b141",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'rejected', reason: $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "5608845e-4882-4fdd-b653-4fb63de358a3",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Remembers processed idempotency keys for 7 days (workflow static data, production runs only).\nconst data = $getWorkflowStaticData('global');\ndata.processed = data.processed || {};\nconst now = Date.now();\nfor (const [k, t] of Object.entries(data.processed)) {\n  if (now - t > 7 * 24 * 3600 * 1000) delete data.processed[k];\n}\nconst payload = $input.first().json.payload;\nconst duplicate = Boolean(data.processed[payload.idempotencyKey]);\nreturn [{ json: { duplicate, payload } }];\n"
+      },
+      "id": "b22b9031-8690-4b2d-aa7e-ce9c504d5d69",
+      "name": "Check duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d8ce19ec-6cda-4afe-a4f4-01770680b56d",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a20aaa6a-e4d3-4ee5-b14f-7e64fc5bf091",
+      "name": "Is duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'duplicate' } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "9155782b-13f7-41a1-b618-b5b05bb47b8f",
+      "name": "Respond duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Maps a portal event to one email.\n// Each stage has its own recipient address, set in the portal Admin console and carried in the\n// payload under delivery.recipients (addendum v2, section 4). The env values are only a fallback\n// for a deployment whose Admin settings are not filled in yet.\nconst p = $input.first().json.payload;\nconst r = p.request || {};\nconst c = p.coordinator || {};\nconst a = p.actor || {};\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst clean = (s) => String(s == null ? '' : s).replace(/[\\r\\n]+/g, ' ').trim();\nconst delivery = p.delivery || {};\nconst recipients = delivery.recipients || {};\nconst stage = (name, fallbackEnv) => String(recipients[name] || $env[fallbackEnv] || '').trim();\nconst hr = stage('hr', 'MAIL_TO_HR');\nconst marketing = stage('marketing', 'MAIL_TO_MARKETING');\nconst it = stage('it', 'MAIL_TO_IT');\nconst admin = stage('admin', 'MAIL_TO_ADMIN');\nconst mailFrom = delivery.mailFrom || $env.MAIL_FROM || '';\nconst name = clean(r.employeeName);\nconst deptRaw = clean(r.department);\n\nconst EVENTS = {\n  'request.submitted': {\n    to: hr, tag: '[HR ACTION]', waiting: 'HR', color: '#2b5cb8',\n    headline: 'Card request waiting for HR review',\n    lead: `${esc(c.name)} submitted a card request. Check the card front, then approve it or return it with a reason.`,\n    button: 'Review request', subject: `Card request: ${name} (${deptRaw})`\n  },\n  'request.hr_approved': {\n    to: marketing, tag: '[MARKETING ACTION]', waiting: 'Marketing', color: '#f15a2d',\n    headline: 'Photo waiting for Marketing',\n    lead: 'HR approved this request. The photo now needs editing and re-uploading, then press Send.',\n    button: 'Open photo workbench', subject: `Photo needed: ${name} (${deptRaw})`\n  },\n  'request.ready_to_print': {\n    to: it, tag: '[IT ACTION]', waiting: 'IT', color: '#16a34a',\n    headline: 'Card ready to print',\n    lead: 'Marketing finished the photo. Open the print queue, select this card and download the print file.',\n    button: 'Open print queue', subject: `Card ready to print: ${name} (${deptRaw})`\n  },\n  'request.returned': {\n    to: c.email, tag: '[RETURNED]', waiting: 'Coordinator', color: '#d97706',\n    headline: 'Card request needs changes',\n    lead: `${esc(a.role || 'A reviewer')} returned this request.` + (p.reason ? ` Reason: <b>${esc(p.reason)}</b>` : ''),\n    button: 'Fix and resubmit', subject: `Card request needs changes: ${name}`\n  },\n  'request.printed': {\n    to: c.email, tag: '[DONE]', waiting: null, color: '#1a2238',\n    headline: 'Card printed',\n    lead: `The card for ${esc(r.employeeName)} has been printed.`,\n    button: 'View request', subject: `Card printed: ${name}`\n  }\n};\n\nconst cfg = EVENTS[p.event];\nif (!cfg) throw new Error('Unsupported event: ' + p.event);\nif (!cfg.to) throw new Error('No recipient address is configured for event ' + p.event);\nif (!/^https?:\\/\\//.test(String(r.link))) throw new Error('Bad link in payload');\n\nconst banner = cfg.waiting\n  ? `<div style=\"background:${cfg.color};color:#ffffff;padding:10px 20px;font:700 13px Arial,sans-serif;letter-spacing:.5px;text-transform:uppercase\">Waiting for: ${esc(cfg.waiting)}</div>`\n  : '';\nconst row = (k, v) => `<tr><td style=\"padding:6px 0;color:#6b7280;width:120px\">${k}</td><td style=\"padding:6px 0;color:#1a2238;font-weight:600\">${v}</td></tr>`;\nconst html = `<!doctype html><html><body style=\"margin:0;background:#f4f5f7;padding:24px 0\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\">\n<div style=\"max-width:560px;background:#ffffff;border:1px solid #e3e6ea;border-radius:8px;overflow:hidden;font:14px/1.5 Arial,sans-serif;color:#1a2238;text-align:left\">\n${banner}\n<div style=\"padding:24px 20px\">\n<h2 style=\"margin:0 0 8px;font-size:18px\">${cfg.headline}</h2>\n<p style=\"margin:0 0 16px\">${cfg.lead}</p>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%;font-size:14px\">\n${row('Employee', esc(r.employeeName))}${row('Job title', esc(r.jobTitle))}${row('Department', esc(r.department))}${row('Request', '#' + esc(r.id))}${row('Status', esc(r.status))}\n</table>\n<p style=\"margin:24px 0\"><a href=\"${esc(r.link)}\" style=\"background:#1a2238;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:700;display:inline-block\">${cfg.button}</a></p>\n<p style=\"margin:0;color:#6b7280;font-size:12px\">You are receiving this because this address is set for your stage in the card portal. Log in to the portal to act. Please do not reply to this email.</p>\n</div></div></td></tr></table></body></html>`;\n\nreturn [{ json: { to: cfg.to, from: mailFrom, subject: `${cfg.tag} ${cfg.subject}`, html, idempotencyKey: p.idempotencyKey } }];\n"
+      },
+      "id": "0785895f-8a28-4b73-b7af-0a0c34406330",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.from || $env.MAIL_FROM }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "bfc14e15-5c72-4b2a-bc88-ed375fbde3fa",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Called only after the work succeeded, so a failed attempt can be retried by the portal.\nconst data = $getWorkflowStaticData('global');\ndata.processed = data.processed || {};\nconst payload = $('Check duplicate').first().json.payload;\ndata.processed[payload.idempotencyKey] = Date.now();\nreturn [{ json: { status: 'ok', idempotencyKey: payload.idempotencyKey } }];\n"
+      },
+      "id": "0e5666c1-ff67-4699-bc53-79103d5eabdd",
+      "name": "Mark processed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'sent', idempotencyKey: $json.idempotencyKey } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "01d76fbc-3d41-48ff-932a-1cb9e9432a64",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'error', reason: 'send_failed' } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "9cc8db20-baeb-4f20-8a86-ea4eeaffc9ec",
+      "name": "Respond send failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        460
+      ]
+    }
+  ],
+  "connections": {
+    "Portal event": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Check duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check duplicate": {
+      "main": [
+        [
+          {
+            "node": "Is duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Mark processed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond send failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark processed": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}
